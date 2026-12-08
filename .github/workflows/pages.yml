@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Assemble portal and schematic library
+    name: Assemble portal, schematic library and avatar gallery
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -44,6 +44,32 @@ jobs:
           path: .sources/schematics
           persist-credentials: false
 
+      # The gallery's avatar and skin PNGs are generated, not committed, so CI
+      # must fetch them before the static export can pass its completeness check.
+      - name: Checkout avatar gallery
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: TongCraft/TongCraft-cdn
+          ref: main
+          path: .sources/cdn
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .sources/cdn/package-lock.json
+
+      - name: Build avatar gallery
+        working-directory: .sources/cdn
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run fetch
+          npm run build:pages
+
       - name: Assemble site
         env:
           TONGCRAFT_API_BASE: ${{ vars.TONGCRAFT_API_BASE || 'https://tongcraft-schematics.3159415804.workers.dev' }}
@@ -58,6 +84,9 @@ jobs:
              .sources/schematics/web/favicon.svg \
              dist/schematics/
           printf 'window.TONGCRAFT_API_BASE = "%s";\n' "$TONGCRAFT_API_BASE" > dist/schematics/config.js
+          mkdir -p dist/TongCraft-cdn
+          cp -a .sources/cdn/dist/. dist/TongCraft-cdn/
+          rm -f dist/TongCraft-cdn/_headers dist/TongCraft-cdn/.nojekyll
           cp index.html 404.html dist/
           touch dist/.nojekyll
 
